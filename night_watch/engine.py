@@ -408,7 +408,7 @@ def _same_event(first: bytes, second: bytes) -> bool:
     second_event = json.loads(second)
     first_event.pop("received_at", None)
     second_event.pop("received_at", None)
-    return first_event == second_event
+    return _canonical(first_event) == _canonical(second_event)
 
 
 def _ack() -> dict:

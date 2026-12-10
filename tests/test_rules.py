@@ -145,10 +145,17 @@ class RuleCompilerTests(unittest.TestCase):
                     "stop": False,
                 },
                 {
-                    "id": "R-DECLINE",
+                    "id": "R-DECLINE-1",
                     "enabled": True,
                     "when": condition,
-                    "then": {"decision": "DECLINE", "reason": "DECLINE_REASON", "freeze": False},
+                    "then": {"decision": "DECLINE", "reason": "DECLINE_REASON_1", "freeze": False},
+                    "stop": False,
+                },
+                {
+                    "id": "R-DECLINE-2",
+                    "enabled": True,
+                    "when": condition,
+                    "then": {"decision": "DECLINE", "reason": "DECLINE_REASON_2", "freeze": False},
                     "stop": False,
                 },
             ],
@@ -157,10 +164,12 @@ class RuleCompilerTests(unittest.TestCase):
         result = evaluate_rules(compiled, {"event.amount": 20})
 
         self.assertEqual(result["decision"], "DECLINE")
-        self.assertEqual(result["reason_codes"], ["DECLINE_REASON"])
+        self.assertEqual(
+            result["reason_codes"], ["DECLINE_REASON_1", "DECLINE_REASON_2"]
+        )
         self.assertEqual(
             result["matched_rules"],
-            ["R-APPROVE", "R-HOLD", "R-DECLINE"],
+            ["R-APPROVE", "R-HOLD", "R-DECLINE-1", "R-DECLINE-2"],
         )
 
     def test_hold_wins_over_approve_and_only_hold_reason_is_returned(self) -> None:
