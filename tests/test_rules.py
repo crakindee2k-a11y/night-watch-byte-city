@@ -125,6 +125,20 @@ class RuleCompilerTests(unittest.TestCase):
             "fact": "f.mins_since_reset", "op": "lte", "value": 30
         })
 
+    def test_amount_threshold_is_inclusive_at_50000(self) -> None:
+        text = (
+            "If the amount is 50000 Taka or more, then decline it as card testing, "
+            "and don't check any further rules."
+        )
+        compiled = compile_ruleset({
+            "version": "test",
+            "default": {"decision": "APPROVE", "reason": "NONE"},
+            "rules": [{"id": "R-THRESHOLD", "priority": 1, "enabled": True, "text": text}],
+        })
+
+        self.assertEqual(evaluate_rules(compiled, {"event.amount": 49999})["decision"], "APPROVE")
+        self.assertEqual(evaluate_rules(compiled, {"event.amount": 50000})["decision"], "DECLINE")
+
     def test_strictest_matched_decision_wins_and_only_winner_reasons_are_returned(self) -> None:
         condition = {"fact": "event.amount", "op": "gte", "value": 10}
         compiled = {
