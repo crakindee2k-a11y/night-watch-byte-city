@@ -644,9 +644,14 @@ def evaluate_rules(compiled: dict, values: dict) -> dict:
     winning_decision = max(matched, key=lambda rule: rank[rule["then"]["decision"]])["then"]["decision"]
     winning_rules = [rule for rule in matched if rule["then"]["decision"] == winning_decision]
     freeze = winning_decision == "DECLINE" and any(rule["then"]["freeze"] for rule in winning_rules)
+    reason_codes = [rule["then"]["reason"] for rule in winning_rules]
+    if any(reason != "NONE" for reason in reason_codes):
+        reason_codes = [reason for reason in reason_codes if reason != "NONE"]
+    elif reason_codes:
+        reason_codes = ["NONE"]
     return {
         "decision": winning_decision,
-        "reason_codes": [rule["then"]["reason"] for rule in winning_rules],
+        "reason_codes": reason_codes,
         "matched_rules": [rule["id"] for rule in matched],
         "freeze": freeze,
     }

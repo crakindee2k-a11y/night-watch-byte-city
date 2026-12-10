@@ -214,6 +214,33 @@ class RuleCompilerTests(unittest.TestCase):
         self.assertEqual(result["reason_codes"], ["HOLD_REASON"])
         self.assertEqual(result["matched_rules"], ["R-APPROVE", "R-HOLD"])
 
+    def test_none_reason_is_omitted_when_other_reason_exists(self) -> None:
+        condition = {"fact": "event.amount", "op": "gte", "value": 10}
+
+        def rule(rule_id: str, reason: str) -> dict:
+            return {
+                "id": rule_id,
+                "enabled": True,
+                "when": condition,
+                "then": {"decision": "DECLINE", "reason": reason, "freeze": False},
+                "stop": False,
+            }
+
+        compiled = {
+            "default": {"decision": "APPROVE", "reason": "NONE"},
+            "rules": [rule("R-NONE", "NONE"), rule("R-CARD", "CARD_TESTING")],
+        }
+        self.assertEqual(
+            evaluate_rules(compiled, {"event.amount": 20})["reason_codes"],
+            ["CARD_TESTING"],
+        )
+
+        compiled["rules"] = [rule("R-NONE-1", "NONE"), rule("R-NONE-2", "NONE")]
+        self.assertEqual(
+            evaluate_rules(compiled, {"event.amount": 20})["reason_codes"],
+            ["NONE"],
+        )
+
     def test_ato_does_not_match_existing_payee_even_above_amount_threshold(self) -> None:
         text = (
             "Decline it as an account takeover and freeze the account when three "
