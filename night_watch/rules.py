@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import re
 import unicodedata
@@ -24,7 +25,7 @@ def _lower(text: str) -> str:
 
 
 # Published meanings, not code names, are the only names accepted by the
-# compiler. Aliases intentionally stay explicit: unknown English must fail.
+# compiler. Unrecognized meanings get stable missing-fact keys.
 _ALIASES: dict[str, str] = {}
 
 
@@ -177,7 +178,7 @@ def _parse_value(text: str) -> Any:
 
 def _parse_list(text: str) -> list[Any]:
     raw = _clean(text).rstrip(".,;: ")
-    if re.search(r"\bempty list\b", raw, re.I):
+    if re.fullmatch(r"(?:one of )?(?:an? )?empty list of values(?:, which is never true)?", raw, re.I):
         return []
     quoted = re.findall(r'"(?:[^"\\]|\\.)*"', raw)
     if quoted:
@@ -216,10 +217,11 @@ def _fact_for_lhs(lhs: str) -> str | None:
     m = re.search(r"(?:account|customer) (?:already )?(?:sent|made|completed|processed)\s+\d+\s+or more\s+outgoing payments?[^.]*?\b(\d+) minutes?\b", low)
     if m and int(m.group(1)) in (10, 15, 20, 25, 30):
         return f"f.out_count_{int(m.group(1))}m"
+    normalized = re.sub(r"^(?:the|a|an)\s+", "", low)
     for alias, fact in _ALIAS_ITEMS:
-        if re.search(rf"(?<![\w']){re.escape(alias)}(?![\w'])", low):
+        if normalized == alias or low == alias:
             return fact
-    return None
+    return "unknown." + hashlib.sha256(normalized.encode("utf-8")).hexdigest()
 
 
 def _special_leaf(text: str) -> dict[str, Any] | None:
@@ -265,7 +267,7 @@ def _special_leaf(text: str) -> dict[str, Any] | None:
 def _comparison(text: str) -> tuple[str, str, str] | None:
     # Threshold phrase can appear as "is 50000 Taka or more"; recognize it
     # before generic equality consumes the "is".
-    threshold = re.search(r"\s+(?:is\s+)?(-?\d+)(?:\s+Taka)?\s+(or more|or less)\b", text, re.I)
+    threshold = re.search(r"\s+(?:is\s+)?(-?\d+)(?:\s+(?:Taka|minutes?))?\s+(or more|or less)\b", text, re.I)
     if threshold:
         return text[:threshold.start()], "gte" if threshold.group(2).casefold() == "or more" else "lte", threshold.group(1)
     # Return lhs, operator, rhs. Long operators precede short ones.
@@ -273,8 +275,8 @@ def _comparison(text: str) -> tuple[str, str, str] | None:
         (r"\s+contains any of these(?:,? ignoring case)?\s*:\s*", "contains_any"),
         (r"\s+is none of(?: these)?\s*:\s*", "not_in"),
         (r"\s+is not one of(?: these)?\s*:\s*", "not_in"),
-        (r"\s+is one of(?: these)?\s*:\s*", "in"),
-        (r"\s+is any of(?: these)?\s*:\s*", "in"),
+        (r"\s+is one of(?: these)?(?:\s*:\s*|\s+)", "in"),
+        (r"\s+is any of(?: these)?(?:\s*:\s*|\s+)", "in"),
         (r"\s+is greater than or equal to\s+", "gte"),
         (r"\s+is less than or equal to\s+", "lte"),
         (r"\s+is at least\s+", "gte"),
@@ -324,7 +326,8 @@ def _parse_leaf(text: str) -> dict[str, Any] | None:
         if op == "contains_any":
             value = _parse_list(rhs)
         elif op in {"in", "not_in"}:
-            value = _parse_list(rhs)
+            empty_list = re.fullmatch(r"one of an empty list of values, which is never true", rhs, re.I)
+            value = [] if op == "in" and empty_list else _parse_list(rhs)
         else:
             value = _parse_value(rhs)
         return {"fact": fact, "op": op, "value": value}
@@ -469,7 +472,8 @@ def _parse_condition(text: str) -> dict[str, Any]:
 
 def _extract_outcome(text: str) -> tuple[dict[str, Any], bool, int]:
     normalized = _clean(text)
-    match = re.search(r"\b(approve|hold|decline)(?:\s+(?:it|this payment|the payment|the transaction))?\b", normalized, re.I)
+    unquoted = re.sub(r'"(?:[^"\\]|\\.)*"', lambda match: " " * len(match.group()), normalized)
+    match = re.search(r"\b(approve|hold|decline)(?:\s+(?:it|this payment|the payment|the transaction))?\b", unquoted, re.I)
     if not match:
         raise _ParseError("missing decision")
     decision = match.group(1).upper()

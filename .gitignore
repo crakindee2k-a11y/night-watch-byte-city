@@ -4,5 +4,6 @@ __pycache__/
 .pytest_cache/
 .env
 .claude/
+.omc/
 ASTRA_JOBS.md
 IMPLEMENTATION.md
