@@ -204,14 +204,58 @@ class EngineContractTests(unittest.TestCase):
         self.assertEqual(self.engine.handle(session_start()), (200, ack()))
         original = transfer(2, 10)
         first = self.engine.handle(original)
-        duplicate = self.engine.handle(copy.deepcopy(original))
+        duplicate = copy.deepcopy(original)
+        duplicate["received_at"] = "2026-12-10T23:59:59+06:00"
 
-        self.assertEqual(duplicate, first)
+        self.assertEqual(self.engine.handle(duplicate), first)
         changed = copy.deepcopy(original)
         changed["amount"] = 11
         self.assertEqual(
             self.engine.handle(changed), (409, {"error": "PAYLOAD_MISMATCH"})
         )
+        self.assertEqual(self.engine.handle(transfer(3, 10))[1]["balance_after"], 80)
+
+    def test_session_start_duplicate_ignores_received_at(self) -> None:
+        original = session_start()
+        self.assertEqual(self.engine.handle(original), (200, ack()))
+        duplicate = copy.deepcopy(original)
+        duplicate["received_at"] = "2026-12-10T23:59:59+06:00"
+
+        self.assertEqual(self.engine.handle(duplicate), (200, ack()))
+
+    def test_buffered_duplicate_with_changed_received_at_processes_once(self) -> None:
+        self.assertEqual(self.engine.handle(session_start()), (200, ack()))
+        original = transfer(3, 10)
+        duplicate = copy.deepcopy(original)
+        duplicate["received_at"] = "2026-12-10T23:59:59+06:00"
+        results: dict[str, tuple[int, dict]] = {}
+        started = {"original": threading.Event(), "duplicate": threading.Event()}
+
+        def deliver(label: str, payload: dict) -> None:
+            started[label].set()
+            results[label] = self.engine.handle(payload)
+
+        threads = [
+            threading.Thread(target=deliver, args=("original", original)),
+            threading.Thread(target=deliver, args=("duplicate", duplicate)),
+        ]
+        threads[0].start()
+        self.assertTrue(started["original"].wait(timeout=1))
+        time.sleep(0.03)
+        threads[1].start()
+        self.assertTrue(started["duplicate"].wait(timeout=1))
+        time.sleep(0.03)
+        self.assertTrue(all(thread.is_alive() for thread in threads))
+
+        self.assertEqual(self.engine.handle(login(2)), (200, ack()))
+        for thread in threads:
+            thread.join(timeout=1)
+            self.assertFalse(thread.is_alive(), "buffered duplicate did not unblock")
+
+        self.assertEqual(results["original"][0], 200)
+        self.assertEqual(results["duplicate"], results["original"])
+        self.assertEqual(results["original"][1]["balance_after"], 90)
+        self.assertEqual(self.engine.handle(transfer(4, 10))[1]["balance_after"], 80)
 
     def test_validation_error_does_not_consume_sequence(self) -> None:
         self.assertEqual(self.engine.handle(session_start()), (200, ack()))

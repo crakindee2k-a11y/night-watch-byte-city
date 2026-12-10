@@ -125,6 +125,72 @@ class RuleCompilerTests(unittest.TestCase):
             "fact": "f.mins_since_reset", "op": "lte", "value": 30
         })
 
+    def test_strictest_matched_decision_wins_and_only_winner_reasons_are_returned(self) -> None:
+        condition = {"fact": "event.amount", "op": "gte", "value": 10}
+        compiled = {
+            "default": {"decision": "APPROVE", "reason": "DEFAULT"},
+            "rules": [
+                {
+                    "id": "R-APPROVE",
+                    "enabled": True,
+                    "when": condition,
+                    "then": {"decision": "APPROVE", "reason": "APPROVE_REASON", "freeze": False},
+                    "stop": False,
+                },
+                {
+                    "id": "R-HOLD",
+                    "enabled": True,
+                    "when": condition,
+                    "then": {"decision": "HOLD", "reason": "HOLD_REASON", "freeze": False},
+                    "stop": False,
+                },
+                {
+                    "id": "R-DECLINE",
+                    "enabled": True,
+                    "when": condition,
+                    "then": {"decision": "DECLINE", "reason": "DECLINE_REASON", "freeze": False},
+                    "stop": False,
+                },
+            ],
+        }
+
+        result = evaluate_rules(compiled, {"event.amount": 20})
+
+        self.assertEqual(result["decision"], "DECLINE")
+        self.assertEqual(result["reason_codes"], ["DECLINE_REASON"])
+        self.assertEqual(
+            result["matched_rules"],
+            ["R-APPROVE", "R-HOLD", "R-DECLINE"],
+        )
+
+    def test_hold_wins_over_approve_and_only_hold_reason_is_returned(self) -> None:
+        condition = {"fact": "event.amount", "op": "gte", "value": 10}
+        compiled = {
+            "default": {"decision": "APPROVE", "reason": "DEFAULT"},
+            "rules": [
+                {
+                    "id": "R-APPROVE",
+                    "enabled": True,
+                    "when": condition,
+                    "then": {"decision": "APPROVE", "reason": "APPROVE_REASON", "freeze": False},
+                    "stop": False,
+                },
+                {
+                    "id": "R-HOLD",
+                    "enabled": True,
+                    "when": condition,
+                    "then": {"decision": "HOLD", "reason": "HOLD_REASON", "freeze": False},
+                    "stop": False,
+                },
+            ],
+        }
+
+        result = evaluate_rules(compiled, {"event.amount": 20})
+
+        self.assertEqual(result["decision"], "HOLD")
+        self.assertEqual(result["reason_codes"], ["HOLD_REASON"])
+        self.assertEqual(result["matched_rules"], ["R-APPROVE", "R-HOLD"])
+
     def test_ato_does_not_match_existing_payee_even_above_amount_threshold(self) -> None:
         text = (
             "Decline it as an account takeover and freeze the account when three "

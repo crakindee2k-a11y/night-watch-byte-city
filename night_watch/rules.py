@@ -621,11 +621,9 @@ def _matches(condition: dict, values: dict) -> bool:
 def evaluate_rules(compiled: dict, values: dict) -> dict:
     """Evaluate rules in priority order.
 
-    The PDFs define ordering, matching and stop, but do not define how two
-    non-stopping rules with different decisions combine. Deterministic choice
-    here is first matching decision; all matches up to the first matching stop
-    contribute ordered reason codes, and freeze follows any matching decline
-    rule. This ambiguity is intentionally documented rather than hidden.
+    Among rules matched through the first matching stop, the strictest decision
+    wins. Reasons come only from rules with that decision; matched rules retain
+    evaluation order. Freeze follows any matched winning DECLINE rule.
     """
     matched: list[dict] = []
     for rule in compiled["rules"]:
@@ -642,11 +640,13 @@ def evaluate_rules(compiled: dict, values: dict) -> dict:
             "matched_rules": [],
             "freeze": False,
         }
-    first = matched[0]["then"]
-    freeze = any(rule["then"]["decision"] == "DECLINE" and rule["then"]["freeze"] for rule in matched)
+    rank = {"APPROVE": 0, "HOLD": 1, "DECLINE": 2}
+    winning_decision = max(matched, key=lambda rule: rank[rule["then"]["decision"]])["then"]["decision"]
+    winning_rules = [rule for rule in matched if rule["then"]["decision"] == winning_decision]
+    freeze = winning_decision == "DECLINE" and any(rule["then"]["freeze"] for rule in winning_rules)
     return {
-        "decision": first["decision"],
-        "reason_codes": [rule["then"]["reason"] for rule in matched],
+        "decision": winning_decision,
+        "reason_codes": [rule["then"]["reason"] for rule in winning_rules],
         "matched_rules": [rule["id"] for rule in matched],
         "freeze": freeze,
     }

@@ -126,23 +126,25 @@ class NightWatch:
         with night.condition:
             saved = night.responses.get(seq)
             if saved:
-                if saved[0] != raw:
+                if not _same_event(saved[0], raw):
                     return 409, {"error": "PAYLOAD_MISMATCH"}
                 return saved[1], saved[2]
             pending = night.pending.get(seq)
-            if pending is not None and pending != raw:
+            if pending is not None and not _same_event(pending, raw):
                 return 409, {"error": "PAYLOAD_MISMATCH"}
             if seq < night.next_seq:
                 return 409, {"error": "STALE_SEQ"}
-            night.pending[seq] = raw
+            if pending is None:
+                night.pending[seq] = raw
             while seq not in night.responses:
                 if seq < night.next_seq:
                     night.pending.pop(seq, None)
                     return 409, {"error": "STALE_SEQ"}
                 if seq == night.next_seq:
-                    current = self._decode_pending(night.pending.pop(seq))
+                    buffered_raw = night.pending.pop(seq)
+                    current = self._decode_pending(buffered_raw)
                     status, body = self._process(night, current)
-                    night.responses[seq] = (raw, status, body)
+                    night.responses[seq] = (buffered_raw, status, body)
                     night.next_seq += 1
                     night.gap_since = None
                     night.condition.notify_all()
@@ -165,7 +167,7 @@ class NightWatch:
                     continue
                 night.condition.wait(remaining)
             saved = night.responses[seq]
-            if saved[0] != raw:
+            if not _same_event(saved[0], raw):
                 return 409, {"error": "PAYLOAD_MISMATCH"}
             return saved[1], saved[2]
 
@@ -401,6 +403,14 @@ def _canonical(event: dict) -> bytes:
     return json.dumps(event, ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode()
 
 
+def _same_event(first: bytes, second: bytes) -> bool:
+    first_event = json.loads(first)
+    second_event = json.loads(second)
+    first_event.pop("received_at", None)
+    second_event.pop("received_at", None)
+    return first_event == second_event
+
+
 def _ack() -> dict:
     return {"decision": "ACK", "reason_codes": ["NONE"], "matched_rules": [], "actions": []}
 
@@ -416,5 +426,5 @@ def _duplicate_or_error(night: Night, seq: int, raw: bytes) -> tuple[int, dict]:
     with night.condition:
         saved = night.responses.get(seq)
         if saved:
-            return (saved[1], saved[2]) if saved[0] == raw else (409, {"error": "PAYLOAD_MISMATCH"})
+            return (saved[1], saved[2]) if _same_event(saved[0], raw) else (409, {"error": "PAYLOAD_MISMATCH"})
         return 409, {"error": "STALE_SEQ" if seq < night.next_seq else "PAYLOAD_MISMATCH"}
